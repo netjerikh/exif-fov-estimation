@@ -74,6 +74,7 @@ async function main() {
                 `  HFOV / VFOV:     ${r.hfov.toFixed(2)}° / ${r.vfov.toFixed(2)}°`
             );
             console.log(`  DFOV:            ${r.dfov.toFixed(2)}°`);
+            console.log(`  ExifTool FOV:    ${r.exifToolFov.toFixed(2)}°`);
 
             successes++;
         } catch (err) {
@@ -87,6 +88,10 @@ async function main() {
     console.log(`── Summary: ${successes} succeeded, ${failures} failed ──\n`);
 
     await shutdown();
+
+    if (failures > 0) {
+        process.exitCode = 1;
+    }
 }
 
 main();

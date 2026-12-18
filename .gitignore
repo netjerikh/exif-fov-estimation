@@ -3,3 +3,4 @@ assets/
 *.txt
 .DS_Store
 .vscode
+ExifTool Field of View Extraction.pdf

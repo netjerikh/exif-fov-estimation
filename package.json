@@ -1,14 +1,17 @@
 {
     "name": "exif-fov-estimation",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "Compute diagonal pixel focal length and FOV from image EXIF metadata",
     "main": "src/index.js",
     "type": "module",
     "scripts": {
         "start": "node src/index.js",
-        "test": "node --test test/fov.test.js"
+        "test": "node --test test/fov.test.js test/integration.test.js"
+    },
+    "engines": {
+        "node": ">=22"
     },
     "dependencies": {
-        "exiftool-vendored": "^35.9.0"
+        "exiftool-vendored": "^39.6.0"
     }
 }

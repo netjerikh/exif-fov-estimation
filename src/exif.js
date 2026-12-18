@@ -10,8 +10,31 @@ import { exiftool } from "exiftool-vendored";
  * @returns {Promise<object>} – cleaned metadata object
  */
 /**
- * exiftool-vendored may return values as strings with units (e.g. "78 mm")
- * or as plain numbers. This helper extracts the numeric value in either case.
+ * Tags requested from ExifTool as raw numeric values instead of its rounded,
+ * human-readable "print conversion" (e.g. FocalLength 2.69 rather than
+ * "2.7 mm", ScaleFactor35efl 0.977983 rather than 1.0, and
+ * FocalPlaneResolutionUnit 3 rather than "cm").
+ *
+ * This list replaces exiftool-vendored's default numericTags, so Orientation
+ * (which is in the defaults) has to be listed again here.
+ */
+const NUMERIC_TAGS = [
+    "Orientation",
+    "FocalLength",
+    "FocalLengthIn35mmFormat",
+    "ScaleFactor35efl",
+    "FocalPlaneXResolution",
+    "FocalPlaneYResolution",
+    "FocalPlaneResolutionUnit",
+    "DigitalZoomRatio",
+    "FocusDistance",
+    "SubjectDistance",
+    "ApproximateFocusDistance",
+];
+
+/**
+ * The tags above arrive as plain numbers. This helper also accepts a string
+ * with a trailing unit (e.g. "78 mm") in case a value is not numeric.
  */
 function parseNum(val) {
     if (val == null) return null;
@@ -21,7 +44,7 @@ function parseNum(val) {
 }
 
 export async function extractExif(filePath) {
-    const raw = await exiftool.read(filePath);
+    const raw = await exiftool.read(filePath, { numericTags: NUMERIC_TAGS });
 
     if (!raw) {
         throw new Error(`No EXIF data found in "${filePath}".`);
@@ -70,9 +93,13 @@ export async function extractExif(filePath) {
 
     const digitalZoomRatio = parseNum(raw.DigitalZoomRatio);
 
+    // ExifTool's own FOV tag only ever uses FocusDistance, so keep that tag
+    // on its own for reproducing it.
+    const exifToolFocusDistance = parseNum(raw.FocusDistance);
+
     // Focus / subject distance (metres) — used for close-focus FOV correction
     const focusDistance =
-        parseNum(raw.FocusDistance) ??
+        exifToolFocusDistance ??
         parseNum(raw.SubjectDistance) ??
         parseNum(raw.ApproximateFocusDistance) ??
         null;
@@ -89,6 +116,7 @@ export async function extractExif(filePath) {
         focalPlaneUnit,
         digitalZoomRatio,
         focusDistance,
+        exifToolFocusDistance,
     };
 }
 

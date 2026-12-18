@@ -8,79 +8,34 @@
  * Extracts EXIF metadata from the supplied image and prints:
  *   • Diagonal pixel focal length (f_pixel)
  *   • Horizontal, Vertical, and Diagonal FOV in degrees
+ *   • The FOV as ExifTool computes it
  */
 
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { extractExif, shutdown } from "./exif.js";
-import {
-    getF35mm,
-    adjustForOrientation,
-    computeFov,
-    computeDiagonalPixelFocalLength,
-    closeFocusCorrectionFactor,
-} from "./compute.js";
+import { computeMetrics } from "./compute.js";
 
 /**
  * Analyse an image and return all FOV / focal-length metrics.
  *
- * FOV is computed using the 35 mm full-frame model (36 × 24 mm sensor),
- * matching ExifTool's approach.  An optional close-focus correction can
- * be applied to account for the effective focal length increase when the
- * subject is at a finite distance (thin-lens equation).
+ * The pixel focal length and HFOV / VFOV / DFOV describe one pinhole camera:
+ * they are all derived from the same 35 mm-equivalent focal length (treated
+ * as a diagonal equivalence) and the image's pixel dimensions.  An optional
+ * close-focus correction can be applied to account for the effective focal
+ * length increase when the subject is at a finite distance (thin-lens
+ * equation); it moves the pixel focal length and the angles together.
+ *
+ * `exifToolFov` is separate: it is the FOV as ExifTool computes it, and is
+ * available even for images where ExifTool itself reports none.
  *
  * @param {string}  filePath – path to an image file
  * @param {{ applyCloseFocusCorrection?: boolean }} [options]
  * @returns {Promise<object>} – result object with all computed values
  */
-export async function analyze(filePath, { applyCloseFocusCorrection = false } = {}) {
+export async function analyze(filePath, options = {}) {
     const meta = await extractExif(filePath);
-
-    const f35mm = getF35mm(meta);
-
-    // Raw pixel dimensions (as stored in the file)
-    const rawWidth = meta.width;
-    const rawHeight = meta.height;
-
-    // Visual dimensions after correcting for EXIF orientation
-    const { width, height } = adjustForOrientation(
-        rawWidth,
-        rawHeight,
-        meta.orientation
-    );
-
-    // Close-focus correction: when subject is at finite distance the
-    // effective focal length increases, narrowing the FOV (thin-lens eq).
-    const corr = applyCloseFocusCorrection
-        ? closeFocusCorrectionFactor(meta.focalLength, meta.focusDistance)
-        : 1;
-
-    let { hfov, vfov, dfov } = computeFov(f35mm * corr);
-
-    // computeFov() derives angles from the 36 × 24 mm full-frame sensor in
-    // landscape orientation, so hfov is always the wider angle.  For portrait
-    // images we swap the two so the labels match the visual directions.
-    if (width < height) {
-        [hfov, vfov] = [vfov, hfov];
-    }
-
-    // Diagonal pixel focal length (invariant under rotation)
-    const fPixel = computeDiagonalPixelFocalLength(f35mm, rawWidth, rawHeight);
-
-    return {
-        file: filePath,
-        rawWidth,
-        rawHeight,
-        visualWidth: width,
-        visualHeight: height,
-        orientation: meta.orientation,
-        focalLength: meta.focalLength,
-        focalLengthIn35mm: f35mm,
-        scaleFactor35efl: meta.scaleFactor35efl,
-        fPixelDiagonal: fPixel,
-        hfov,
-        vfov,
-        dfov,
-        focusDistance: meta.focusDistance,
-    };
+    return { file: filePath, ...computeMetrics(meta, options) };
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
@@ -90,7 +45,8 @@ async function main() {
 
     if (!filePath) {
         console.error("Usage: node src/index.js <image-path>");
-        process.exit(1);
+        process.exitCode = 1;
+        return;
     }
 
     try {
@@ -114,8 +70,9 @@ async function main() {
         console.log(
             `│  Focal length (35mm):${result.focalLengthIn35mm.toFixed(2)} mm`
         );
+        console.log(`│  35mm source:        ${result.focalLengthIn35mmSource}`);
         console.log(
-            `│  Scale Factor:      ${result.scaleFactor35efl?.toFixed(2) ?? "N/A"}`
+            `│  Scale Factor:       ${result.scaleFactor35efl?.toFixed(2) ?? "N/A"}`
         );
         console.log("├─────────────────────────────────────────────────┤");
         console.log(
@@ -125,20 +82,32 @@ async function main() {
         console.log(`│  HFOV:               ${result.hfov.toFixed(2)}°`);
         console.log(`│  VFOV:               ${result.vfov.toFixed(2)}°`);
         console.log(`│  DFOV:               ${result.dfov.toFixed(2)}°`);
+        console.log(`│  ExifTool FOV:       ${result.exifToolFov.toFixed(2)}°`);
         console.log("└─────────────────────────────────────────────────┘");
         console.log();
     } catch (err) {
         console.error(`Error: ${err.message}`);
-        process.exit(1);
+        process.exitCode = 1;
     } finally {
         await shutdown();
     }
 }
 
-// Only run CLI when executed directly (not when imported)
-const isDirectRun =
-    process.argv[1] &&
-    import.meta.url.endsWith(process.argv[1].replace(/.*\//, ""));
-if (isDirectRun) {
+// Only run CLI when this file is the script Node was started with, not when
+// it is imported.  Compare full resolved paths: a filename comparison would
+// also match any importing script that happens to be called index.js.
+function isDirectRun() {
+    if (!process.argv[1]) return false;
+    try {
+        return (
+            realpathSync(process.argv[1]) ===
+            realpathSync(fileURLToPath(import.meta.url))
+        );
+    } catch {
+        return false;
+    }
+}
+
+if (isDirectRun()) {
     main();
 }
